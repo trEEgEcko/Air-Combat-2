@@ -33,6 +33,7 @@ static int touch_menu_open;
 #define TOUCH_FINGERS 10
 #define TOUCH_NONE (-1)
 #define TOUCH_ON_STICK (-2)
+#define TOUCH_ON_LEVER (-3)
 
 typedef struct
 {
@@ -50,6 +51,13 @@ static AlphavilleTouchControl touch_controls[ALPHAVILLE_TOUCH_CONTROLS];
 static int touch_control_count;
 static float touch_w, touch_h;
 
+/* The lever's place (1 at the top of its track, -1 at the bottom) and the
+   stick's lean as they are drawn: the lever is the game's throttle too, and
+   drifts back to the middle when let go; the stick's lean eases back. */
+static float touch_lever;
+static float touch_sdx, touch_sdy;
+static Uint32 touch_ease_at;
+
 /* --- The layout --------------------------------------------------------- */
 
 static void touch_add(AlphavilleTouchControl *out, int *n, const char *name, int shape, float x, float y, float w,
@@ -66,30 +74,34 @@ static void touch_add(AlphavilleTouchControl *out, int *n, const char *name, int
 }
 
 /* In units of the window's height (u), the buttons on the right:
-   the stick's ring at the bottom left; the face buttons in a diamond at
-   the bottom right; the shoulder buttons in the top corners, L2 and R2
-   above L1 and R1; select and start at the bottom in the middle; the
-   menu's small button at the top in the middle. With left, each mirrored
-   across the window. */
+   the stick's base plate at the bottom left; the throttle lever, as tall as
+   the plate, at the bottom right corner; the face buttons in a diamond at
+   the bottom right, left of the lever; the shoulder buttons in the top
+   corners, L2 and R2 above L1 and R1; select and start at the bottom in the
+   middle; the menu's small button at the top in the middle. With left,
+   each mirrored across the window. */
 int alphaville_touch_layout(float w, float h, int left, float size, AlphavilleTouchControl *out)
 {
     /* the height, or in a window narrower than 4:3 three quarters of the
        width (in a square or upright window too, the controls side by side) */
     const float u = w * 0.75f < h ? w * 0.75f : h;
     const float m = 0.05f * u;            /* the margin */
-    const float r = 0.15f * u * size;     /* the stick's ring */
-    const float b = 0.06f * u * size;     /* a face button's radius */
+    const float e = 0.03f * u;            /* the plate's and the lever's, from the window's edges */
+    const float p = 0.34f * u * size;     /* the stick's base plate (a square), and the lever's height */
+    const float lw = 0.40f * p;           /* the lever's width */
+    const float b = 0.055f * u * size;    /* a face button's radius */
     const float d = 2.1f * b;             /* from the diamond's centre to a button's */
     const float pw = 0.15f * u * size;    /* a shoulder button */
     const float ph = 0.085f * u * size;
     const float sw = 0.12f * u * size;    /* select and start */
     const float sh = 0.06f * u * size;
     const float mr = 0.035f * u * size;   /* the menu's */
-    const float cx = w - m - d - b, cy = h - m - d - b;
+    const float cx = w - e - lw - 0.03f * u - d - b, cy = h - m - d - b;
     int n = 0;
     int i;
 
-    touch_add(out, &n, "stick", ALPHAVILLE_TOUCH_STICK, m + 0.02f * u, h - m - 2 * r, 2 * r, 2 * r);
+    touch_add(out, &n, "stick", ALPHAVILLE_TOUCH_STICK, e, h - e - p, p, p);
+    touch_add(out, &n, "throttle", ALPHAVILLE_TOUCH_LEVER, w - e - lw, h - e - p, lw, p);
     touch_add(out, &n, "triangle", ALPHAVILLE_TOUCH_ROUND, cx - b, cy - d - b, 2 * b, 2 * b);
     touch_add(out, &n, "circle", ALPHAVILLE_TOUCH_ROUND, cx + d - b, cy - b, 2 * b, 2 * b);
     touch_add(out, &n, "cross", ALPHAVILLE_TOUCH_ROUND, cx - b, cy + d - b, 2 * b, 2 * b);
@@ -114,6 +126,17 @@ int alphaville_touch_layout(float w, float h, int left, float size, AlphavilleTo
         }
     }
     return n;
+}
+
+/* The lever's track: the handle's idle place and how far it goes each way,
+   in the same proportions the overlay draws the housing and its slot. */
+void alphaville_touch_lever_track(const AlphavilleTouchControl *c, float *mid, float *half)
+{
+    const float top = c->y + 0.085f * c->h, bottom = c->y + 0.915f * c->h;
+    const float t0 = top + 0.12f * (bottom - top), t1 = bottom - 0.12f * (bottom - top);
+
+    *mid = (t0 + t1) * 0.5f;
+    *half = (t1 - t0) * 0.5f;
 }
 
 /* How far x, y is outside the control's shape, in the window's units: 0
@@ -151,7 +174,7 @@ int alphaville_touch_hit(const AlphavilleTouchControl *controls, int count, floa
         float reach = 0.25f * (c->w < c->h ? c->w : c->h);
         float d;
 
-        if (c->shape == ALPHAVILLE_TOUCH_STICK)
+        if (c->shape == ALPHAVILLE_TOUCH_STICK || c->shape == ALPHAVILLE_TOUCH_LEVER)
             continue;
         d = touch_distance(c, x, y);
         if (d <= reach && (best < 0 || d < best_d))
@@ -191,7 +214,10 @@ static void touch_relayout(void)
 
 static const char *touch_on_name(int on)
 {
-    return on == TOUCH_ON_STICK ? "stick" : on >= 0 && on < touch_control_count ? touch_controls[on].name : "nothing";
+    return on == TOUCH_ON_STICK   ? "stick"
+           : on == TOUCH_ON_LEVER ? "throttle"
+           : on >= 0 && on < touch_control_count ? touch_controls[on].name
+                                                 : "nothing";
 }
 
 static TouchFinger *touch_finger(SDL_FingerID id)
@@ -208,7 +234,7 @@ static TouchFinger *touch_finger(SDL_FingerID id)
    its ring. */
 static void touch_stick_value(const TouchFinger *f, int *x, int *y)
 {
-    const float r = touch_controls[0].w * 0.5f;
+    const float r = touch_controls[0].w * 0.30f; /* full deflection: a third of the plate from where the finger came down */
     float dx = (f->x - f->x0) / r, dy = (f->y - f->y0) / r;
     float len = sqrtf(dx * dx + dy * dy);
 
@@ -219,6 +245,93 @@ static void touch_stick_value(const TouchFinger *f, int *x, int *y)
     }
     *x = (int)lrintf(dx * 32767);
     *y = (int)lrintf(dy * 32767);
+}
+
+static int touch_finger_on(int on)
+{
+    int i;
+
+    for (i = 0; i < touch_finger_count; i++)
+        if (touch_fingers[i].on == on)
+            return i;
+    return -1;
+}
+
+/* Whether a finger coming down at x, y is on the lever: its strip, a little
+   wider (a buttons' touch is looked for first). */
+static int touch_lever_at(float x, float y)
+{
+    const float u = touch_w * 0.75f < touch_h ? touch_w * 0.75f : touch_h;
+    const float pad = 0.02f * u;
+    const AlphavilleTouchControl *c = &touch_controls[1];
+
+    return touch_control_count > 1 && c->shape == ALPHAVILLE_TOUCH_LEVER && x >= c->x - pad && x < c->x + c->w + pad &&
+           y >= c->y - pad && y < c->y + c->h + pad;
+}
+
+/* The lever follows its finger (with a small detent at idle); let go, it
+   drifts slowly back to the middle, the further out the longer. The stick,
+   as it is drawn, leans with its finger and eases back. */
+static void touch_ease(void)
+{
+    const Uint32 now = SDL_GetTicks();
+    float dt = touch_ease_at ? (float)(now - touch_ease_at) / 1000.0f : 0.0f;
+    const int s = touch_finger_on(TOUCH_ON_STICK), l = touch_finger_on(TOUCH_ON_LEVER);
+
+    touch_ease_at = now;
+    if (dt > 0.1f)
+        dt = 0.1f;
+    if (touch_control_count < 2)
+        touch_relayout();
+    if (s >= 0)
+    {
+        int vx, vy;
+
+        touch_stick_value(&touch_fingers[s], &vx, &vy);
+        touch_sdx = vx / 32767.0f;
+        touch_sdy = vy / 32767.0f;
+    }
+    else
+    {
+        const float k = expf(-dt / 0.10f);
+
+        touch_sdx *= k;
+        touch_sdy *= k;
+        if (fabsf(touch_sdx) < 0.004f)
+            touch_sdx = 0;
+        if (fabsf(touch_sdy) < 0.004f)
+            touch_sdy = 0;
+    }
+    if (l >= 0 && touch_control_count > 1)
+    {
+        float mid, half, v;
+
+        alphaville_touch_lever_track(&touch_controls[1], &mid, &half);
+        v = (mid - touch_fingers[l].y) / half;
+        v = v > 1.0f ? 1.0f : v < -1.0f ? -1.0f : v;
+        touch_lever = fabsf(v) < 0.07f ? 0.0f : (v > 0 ? 1.0f : -1.0f) * (fabsf(v) - 0.07f) / 0.93f;
+    }
+    else if (touch_lever != 0.0f)
+    {
+        const float step = dt * (0.35f + 0.9f * fabsf(touch_lever));
+
+        touch_lever = fabsf(touch_lever) <= step ? 0.0f : touch_lever - (touch_lever > 0 ? step : -step);
+    }
+}
+
+int alphaville_touch_throttle(int *throttle)
+{
+    *throttle = 0;
+    if (touch_was_shown <= 0)
+    {
+        touch_lever = 0.0f;
+        return 0;
+    }
+    touch_ease();
+    if (touch_lever == 0.0f)
+        return touch_finger_on(TOUCH_ON_LEVER) >= 0;
+    *throttle = (int)lrintf((ALPHAVILLE_TOUCH_TOP_IS_BRAKE ? -touch_lever : touch_lever) * 4096.0f);
+    return 1;
 }
 
 void alphaville_touch_release(void)
@@ -305,7 +418,15 @@ int alphaville_touch_event(const void *event)
         f->x0 = f->x = x;
         f->y0 = f->y = y;
         on = alphaville_touch_hit(touch_controls, touch_control_count, x, y);
-        if (on < 0 && alphaville_touch_stick_side(touch_w, touch_h, touch_left, x, y))
+        if (on < 0 && touch_lever_at(x, y))
+        {
+            /* one finger on the throttle lever */
+            for (i = 0; i < touch_finger_count; i++)
+                if (touch_fingers[i].on == TOUCH_ON_LEVER && &touch_fingers[i] != f)
+                    break;
+            on = i == touch_finger_count ? TOUCH_ON_LEVER : TOUCH_NONE;
+        }
+        else if (on < 0 && alphaville_touch_stick_side(touch_w, touch_h, touch_left, x, y))
         {
             /* one finger on the stick */
             for (i = 0; i < touch_finger_count; i++)
@@ -313,7 +434,7 @@ int alphaville_touch_event(const void *event)
                     break;
             on = i == touch_finger_count ? TOUCH_ON_STICK : TOUCH_NONE;
         }
-        f->on = on < 0 && on != TOUCH_ON_STICK ? TOUCH_NONE : on;
+        f->on = on < 0 && on != TOUCH_ON_STICK && on != TOUCH_ON_LEVER ? TOUCH_NONE : on;
         printf("alphaville: touch: down on %s\n", touch_on_name(f->on));
         if (f->on >= 0 && strcmp(touch_controls[f->on].name, "menu") == 0)
         {
@@ -415,7 +536,13 @@ int alphaville_touch_view(AlphavilleTouchView *view, float w, float h)
     memset(view, 0, sizeof *view);
     view->count = alphaville_touch_layout(w, h, touch_left, touch_size, view->controls);
     view->opacity = touch_opacity;
-    view->stick_radius = view->controls[0].w * 0.5f;
+    view->stick_radius = view->controls[0].w * 0.30f;
+    touch_ease();
+    view->stick_dx = touch_sdx;
+    view->stick_dy = touch_sdy;
+    view->lever = touch_lever;
+    view->lever_held = touch_finger_on(TOUCH_ON_LEVER) >= 0;
+    view->held[1] = view->lever_held;
     /* the fingers' places from the layout they came down in, scaled to
        this one (the same window, but for a resize) */
     for (i = 0; i < touch_finger_count; i++)

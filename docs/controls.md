@@ -202,14 +202,24 @@ the screen is touched (a trackpad's fingers are not the screen's). They
 are hidden as soon as a game controller is connected (but with `touch =
 always`), and while the settings menu is open.
 
-- **The stick**, on the left: a finger put down anywhere on that side,
-  below the top fifth and not on a button, is the stick's middle, and
-  moving it pushes the stick, all the way at the edge of its ring. It is
+- **The stick**, on the left, on a base plate in the cream of the game's
+  own joystick icon: a finger put down anywhere on that side, below the
+  top fifth and not on a button, is the stick's middle, and moving it
+  pushes the stick (drawn as a small 3D stick that leans with it, and
+  eases back when let go), all the way a third of the plate away. It is
   the controller's left stick: the game sees an analog pad while the touch
   controls are the ones played with, as with a game controller, and flies
   on it (in the menus it moves the cursor, as a game controller's stick
   does).
-- **The buttons**: ✕ ○ △ □ in a diamond on the right, L1 and L2 at the top
+- **The throttle lever**, at the bottom right corner, as tall as the
+  stick's plate: a finger on it slides its handle up and down, and it
+  drifts slowly back to the middle when let go. Its middle is the
+  cruising speed; it is the game's analog throttle (`throttle`, in
+  [controls.cfg](#presets)), so thrust goes up and down with the handle as
+  with a controller's analog throttle (the buttons still work, at rest).
+  Its top is the brake and its bottom more thrust
+  (`ALPHAVILLE_TOUCH_TOP_IS_BRAKE`, touch.h, flips it).
+- **The buttons**: ✕ ○ △ □ in a diamond left of the lever, L1 and L2 at the top
   left, R1 and R2 at the top right (the throttle and the rudder in the
   game's default KEY CONFIG), SELECT and START at the bottom in the
   middle. A finger slid from one button onto another presses the other;

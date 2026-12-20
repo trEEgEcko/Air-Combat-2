@@ -1880,7 +1880,7 @@ static void test_touch(void)
                 int n = alphaville_touch_layout(w, h, left, sizes[si], c);
                 int bad = 0;
 
-                CHECK(n == 12);
+                CHECK(n == ALPHAVILLE_TOUCH_CONTROLS);
                 for (i = 0; i < n; i++)
                 {
                     const float cx = c[i].x + c[i].w * 0.5f, cy = c[i].y + c[i].h * 0.5f;
@@ -1896,6 +1896,12 @@ static void test_touch(void)
                         if (!alphaville_touch_stick_side(w, h, left, cx, cy) || alphaville_touch_hit(c, n, cx, cy) >= 0)
                             bad |= 4;
                     }
+                    else if (c[i].shape == ALPHAVILLE_TOUCH_LEVER)
+                    {
+                        /* the throttle lever is taken by its strip, not as a button */
+                        if (alphaville_touch_hit(c, n, cx, cy) >= 0)
+                            bad |= 8;
+                    }
                     else if (alphaville_touch_hit(c, n, cx, cy) != i)
                         bad |= 8;
                 }
@@ -1909,7 +1915,7 @@ static void test_touch(void)
             /* mirrored */
             alphaville_touch_layout(w, h, 0, sizes[si], c);
             alphaville_touch_layout(w, h, 1, sizes[si], m);
-            for (i = 0; i < 12; i++)
+            for (i = 0; i < ALPHAVILLE_TOUCH_CONTROLS; i++)
             {
                 const int lr = c[i].name[0] == 'l' || c[i].name[0] == 'r';
 
@@ -1921,10 +1927,12 @@ static void test_touch(void)
     /* a finger beside a button, within a quarter of it, presses it; further
        out, nothing */
     alphaville_touch_layout(1280, 960, 0, 1.0f, c);
-    for (i = 0; i < 12 && strcmp(c[i].name, "cross") != 0; i++)
+    for (i = 0; i < ALPHAVILLE_TOUCH_CONTROLS && strcmp(c[i].name, "cross") != 0; i++)
         ;
-    CHECK(i < 12 && alphaville_touch_hit(c, 12, c[i].x + c[i].w * 0.5f, c[i].y + c[i].h * 1.2f) == i);
-    CHECK(i < 12 && alphaville_touch_hit(c, 12, c[i].x + c[i].w * 0.5f, c[i].y + c[i].h * 1.4f) != i);
+    CHECK(i < ALPHAVILLE_TOUCH_CONTROLS &&
+          alphaville_touch_hit(c, ALPHAVILLE_TOUCH_CONTROLS, c[i].x + c[i].w * 0.5f, c[i].y + c[i].h * 1.2f) == i);
+    CHECK(i < ALPHAVILLE_TOUCH_CONTROLS &&
+          alphaville_touch_hit(c, ALPHAVILLE_TOUCH_CONTROLS, c[i].x + c[i].w * 0.5f, c[i].y + c[i].h * 1.4f) != i);
 }
 
 /* --- PNG pictures (src/game/png.c), written here: the image data in

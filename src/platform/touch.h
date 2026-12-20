@@ -17,7 +17,13 @@
    names (cross, circle, l1, start...); a finger slid from one button to
    another presses the other, and one slid off a button lets it go. A
    small button at the top opens the settings menu (overlay.h), which
-   draws them. */
+   draws them.
+
+   The stick sits on a base plate, drawn as a small 3D stick that leans with
+   the finger; beside it, at the corner, is the throttle lever: a finger on
+   it slides the handle up and down, and it drifts slowly back to the
+   middle (the cruising speed) when let go. It is the game's analog
+   throttle (alphaville_input_axis "throttle"). */
 #ifndef ALPHAVILLE_TOUCH_H
 #define ALPHAVILLE_TOUCH_H
 
@@ -30,7 +36,8 @@ enum
 {
     ALPHAVILLE_TOUCH_ROUND, /* a circle in the box */
     ALPHAVILLE_TOUCH_PILL,  /* a box with round ends */
-    ALPHAVILLE_TOUCH_STICK  /* the stick's ring, at its place at rest */
+    ALPHAVILLE_TOUCH_STICK, /* the stick's base plate, at its place at rest */
+    ALPHAVILLE_TOUCH_LEVER  /* the throttle lever's strip */
 };
 
 /* A control as laid out: its name (a button's in controls.cfg, or "stick"
@@ -43,7 +50,7 @@ typedef struct
     float x, y, w, h;
 } AlphavilleTouchControl;
 
-#define ALPHAVILLE_TOUCH_CONTROLS 12
+#define ALPHAVILLE_TOUCH_CONTROLS 13
 
 /* The controls laid out in a window of w by h: with the buttons on the
    right (left 0) or on the left (1, the stick on the right), at a size
@@ -83,6 +90,19 @@ unsigned int alphaville_touch_buttons(void);
    up and left negative; 0 at rest. */
 int alphaville_touch_stick(int *x, int *y);
 
+/* The throttle lever: 1 while a finger holds it or it is still drifting
+   back, with the throttle in the game's scale, -4096 (thrust down) to 4096
+   (thrust up); 0 at rest, where the aircraft keeps its cruising speed. */
+int alphaville_touch_throttle(int *throttle);
+
+/* Which end of the lever is the brake: 1 the top (pushing the lever up pulls
+   the thrust down, down gives more), 0 the other way about. */
+#define ALPHAVILLE_TOUCH_TOP_IS_BRAKE 1
+
+/* The lever's track in its box: where the handle is at idle, and how far it
+   goes each way, in the window's units. */
+void alphaville_touch_lever_track(const AlphavilleTouchControl *c, float *mid, float *half);
+
 /* The settings (settings.c's apply): touch = auto, always or off (mode,
    below); touchlayout = right or left; touchsize = medium, small or large;
    touchopacity = 50, 25, 75 or 100 (percent). */
@@ -110,9 +130,12 @@ typedef struct
     int held[ALPHAVILLE_TOUCH_CONTROLS];
     int count;
     int stick_held;
-    float stick_x, stick_y; /* the ring's centre while held */
-    float knob_x, knob_y;   /* the knob's */
-    float stick_radius;
+    float stick_x, stick_y; /* where the finger came down while held */
+    float knob_x, knob_y;   /* where it is */
+    float stick_radius;     /* full deflection */
+    float stick_dx, stick_dy; /* the stick as it is drawn: -1 to 1, easing back to 0 when let go */
+    float lever;            /* the handle as it is drawn: 1 at the top of its track, -1 at the bottom */
+    int lever_held;
     float opacity;
 } AlphavilleTouchView;
 

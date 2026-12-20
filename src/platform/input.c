@@ -1022,9 +1022,21 @@ static int input_axis_game(SDL_GameController *pad, const InputAxis *a)
 
 int alphaville_input_axis(const char *name)
 {
-    const InputAxis *a = input_axis_setting(name);
+    const InputAxis *a;
 
-    if (!a || !input_pad || input_blocked)
+    if (input_blocked)
+        return 0;
+    /* the touch controls' throttle lever, while a finger holds it or it is
+       drifting back to the middle (touch.h) */
+    if (strcmp(name, "throttle") == 0)
+    {
+        int lever;
+
+        if (alphaville_touch_throttle(&lever))
+            return lever;
+    }
+    a = input_axis_setting(name);
+    if (!a || !input_pad)
         return 0;
     return input_axis_game(input_pad, a);
 }
@@ -1450,7 +1462,7 @@ void alphaville_input_read(unsigned char record[ALPHAVILLE_PAD_RECORD])
     unsigned int pad_held = 0;
     int analog;
     unsigned char lx = 128, ly = 128, rx = 128, ry = 128;
-    int touch_shown, touch_stick, touch_x, touch_y;
+    int touch_shown, touch_stick, touch_x, touch_y, touch_lever, touch_throttle;
     unsigned int touch_held;
     Uint32 now = input_clock();
     int i, j;
@@ -1477,6 +1489,7 @@ void alphaville_input_read(unsigned char record[ALPHAVILLE_PAD_RECORD])
     touch_shown = alphaville_touch_shown();
     touch_held = alphaville_touch_buttons();
     touch_stick = alphaville_touch_stick(&touch_x, &touch_y);
+    touch_lever = alphaville_touch_throttle(&touch_throttle);
     held = key_held | pad_held | touch_held;
     /* A development build's --press and --script: buttons pressed by the
        clock. */
@@ -1507,7 +1520,7 @@ void alphaville_input_read(unsigned char record[ALPHAVILLE_PAD_RECORD])
     /* the touch controls: a button pressed, or the stick taken; a key
        pressed or the game controller used after them takes their place */
     {
-        unsigned int touched = touch_held | (touch_stick ? 0x80000000u : 0);
+        unsigned int touched = touch_held | (touch_stick ? 0x80000000u : 0) | (touch_lever ? 0x40000000u : 0);
 
         if (touched & ~input_touch_prev)
         {

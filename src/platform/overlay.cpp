@@ -6,6 +6,7 @@
 #include <SDL.h>
 
 #include <float.h>
+#include <math.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -135,9 +136,26 @@ static void overlay_scale(void)
         scale = 1.0f;
     style = &ImGui::GetStyle();
     *style = ImGuiStyle();
-    ImGui::StyleColorsDark(style);
-    style->WindowRounding = 4.0f;
-    style->FrameRounding = 3.0f;
+    ImGui::StyleColorsLight(style);
+    /* a light, rounded card: the settings are rows of chips, the chosen one blue */
+    style->WindowRounding = 22.0f;
+    style->ChildRounding = 12.0f;
+    style->PopupRounding = 12.0f;
+    style->FrameRounding = 14.0f;
+    style->GrabRounding = 10.0f;
+    style->ScrollbarRounding = 12.0f;
+    style->TabRounding = 12.0f;
+    style->WindowBorderSize = 0.0f;
+    style->FrameBorderSize = 0.0f;
+    style->WindowPadding = ImVec2(20.0f, 16.0f);
+    style->FramePadding = ImVec2(10.0f, 8.0f);
+    style->ItemSpacing = ImVec2(10.0f, 10.0f);
+    style->Colors[ImGuiCol_WindowBg] = ImVec4(0.973f, 0.973f, 0.973f, 1.0f);
+    style->Colors[ImGuiCol_Text] = ImVec4(0.11f, 0.11f, 0.13f, 1.0f);
+    style->Colors[ImGuiCol_TextDisabled] = ImVec4(0.42f, 0.43f, 0.46f, 1.0f);
+    style->Colors[ImGuiCol_Button] = ImVec4(0.89f, 0.90f, 0.94f, 1.0f);
+    style->Colors[ImGuiCol_ButtonHovered] = ImVec4(0.83f, 0.86f, 0.93f, 1.0f);
+    style->Colors[ImGuiCol_ButtonActive] = ImVec4(0.75f, 0.81f, 0.92f, 1.0f);
     style->ScaleAllSizes(scale);
     style->FontSizeBase = 16.0f;
     style->FontScaleMain = scale;
@@ -278,23 +296,84 @@ static void overlay_note_draw(Uint32 now)
 
 /* A setting's row: its name, then a button for each of its values, the
    one saved chosen; and what a change waits for. */
+/* A setting: its name, small and grey, above a row of chips, one for each
+   value, the chosen one blue (as wide as the row allows, side by side; in
+   rows of their own size where they do not fit). The keys and the
+   controller move over them as they did over radio buttons. */
 static void menu_setting(int i)
 {
     const AlphavilleSettingInfo *s = alphaville_settings_info(i);
     const char *saved = alphaville_setting_saved(s);
-    int v;
+    const ImGuiStyle &style = ImGui::GetStyle();
+    const ImVec4 blue(0.20f, 0.43f, 0.88f, 1.0f), blue_hot(0.16f, 0.37f, 0.80f, 1.0f), blue_down(0.12f, 0.31f, 0.70f, 1.0f);
+    int v, n = 0, custom;
+    int total;
+    float longest = 0.0f, equal, avail, spacing, rowx2, pad;
+    int stretch;
+
+    /* a value shown, never chosen: the preset's custom, the settings
+       changed from any preset's */
+    while (n < ALPHAVILLE_SETTING_VALUES && s->values[n])
+        n++;
+    for (v = 0; v < n && s->values[v] != saved; v++)
+        ;
+    custom = v == n;
+    total = n + (custom ? 1 : 0);
 
     ImGui::PushID(i);
-    ImGui::AlignTextToFramePadding();
+    ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
     ImGui::TextUnformatted(s->key);
-    for (v = 0; v < ALPHAVILLE_SETTING_VALUES && s->values[v]; v++)
+    ImGui::PopStyleColor();
+    if (s->when == ALPHAVILLE_SETTING_RESTART)
     {
-        ImGui::SameLine(v == 0 ? ImGui::GetFontSize() * 7.0f : 0.0f);
-        if (ImGui::RadioButton(s->values[v], s->values[v] == saved))
+        ImGui::SameLine();
+        ImGui::TextDisabled(alphaville_setting_waits(s) ? "(after a restart: now %s)" : "(after a restart)",
+                            alphaville_setting_applied(s));
+    }
+
+    avail = ImGui::GetContentRegionAvail().x;
+    spacing = style.ItemSpacing.x;
+    pad = style.FramePadding.x * 2.0f;
+    for (v = 0; v < total; v++)
+    {
+        const float tw = ImGui::CalcTextSize(v < n ? s->values[v] : saved).x + pad;
+
+        longest = tw > longest ? tw : longest;
+    }
+    equal = (avail - spacing * (total - 1)) / total;
+    stretch = equal >= longest;
+    rowx2 = ImGui::GetCursorScreenPos().x + avail;
+
+    for (v = 0; v < total; v++)
+    {
+        const int shown = v >= n; /* the custom value's chip */
+        const char *label = shown ? saved : s->values[v];
+        const int on = shown || label == saved;
+        const float w = stretch ? equal : ImGui::CalcTextSize(label).x + pad;
+        bool pressed;
+
+        if (v && (stretch || ImGui::GetItemRectMax().x + spacing + w <= rowx2))
+            ImGui::SameLine();
+        ImGui::PushID(v);
+        if (on)
+        {
+            ImGui::PushStyleColor(ImGuiCol_Button, blue);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, blue_hot);
+            ImGui::PushStyleColor(ImGuiCol_ButtonActive, blue_down);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+        }
+        if (shown)
+            ImGui::BeginDisabled();
+        pressed = ImGui::Button(label, ImVec2(w, 0.0f));
+        if (shown)
+            ImGui::EndDisabled();
+        if (on)
+            ImGui::PopStyleColor(4);
+        if (pressed && !shown)
             alphaville_setting_change(s->key, s->values[v]);
         if (!i && !v)
             ImGui::SetItemDefaultFocus();
-        if (ImGui::IsItemFocused())
+        if (!shown && ImGui::IsItemFocused())
         {
             /* the keys' or the controller's place in the menu, for a test,
                said once each time it comes to a value */
@@ -305,27 +384,9 @@ static void menu_setting(int i)
             menu_said_item = NULL;
             menu_focus = i;
         }
-        else if (ImGui::IsItemHovered())
+        else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
             menu_focus = i;
-    }
-    /* a value shown, never chosen: the preset's custom, the settings
-       changed from any preset's */
-    for (v = 0; v < ALPHAVILLE_SETTING_VALUES && s->values[v] && s->values[v] != saved; v++)
-        ;
-    if (v == ALPHAVILLE_SETTING_VALUES || !s->values[v])
-    {
-        ImGui::SameLine();
-        ImGui::BeginDisabled();
-        ImGui::RadioButton(saved, true);
-        ImGui::EndDisabled();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
-            menu_focus = i;
-    }
-    if (s->when == ALPHAVILLE_SETTING_RESTART)
-    {
-        ImGui::SameLine();
-        ImGui::TextDisabled(alphaville_setting_waits(s) ? "(after a restart: now %s)" : "(after a restart)",
-                            alphaville_setting_applied(s));
+        ImGui::PopID();
     }
     ImGui::PopID();
 }
@@ -431,7 +492,8 @@ static void menu_draw(void)
     ImGui::SetNextWindowPos(ImVec2(view->WorkPos.x + view->WorkSize.x * 0.5f,
                                    view->WorkPos.y + view->WorkSize.y * 0.5f),
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(view->WorkSize.x * 0.8f, view->WorkSize.y * 0.85f), ImGuiCond_Appearing);
+    ImGui::SetNextWindowSize(ImVec2(fminf(view->WorkSize.x * 0.8f, view->WorkSize.y * 1.1f), view->WorkSize.y * 0.92f),
+                             ImGuiCond_Appearing);
     if (menu_opening)
         ImGui::SetNextWindowFocus();
     menu_opening = 0;
@@ -454,7 +516,7 @@ static void menu_draw(void)
         }
         ImGui::EndTabBar();
     }
-    if (ImGui::Button("Close"))
+    if (ImGui::Button("Close", ImVec2(-FLT_MIN, 0.0f)))
         open = false;
 
     /* Escape, or the controller's back button (B on Xbox's), closes it
@@ -518,6 +580,235 @@ static void touch_label(ImDrawList *list, const AlphavilleTouchControl *c, ImU32
     }
 }
 
+/* The stick's base plate and the throttle lever (touch.h), drawn in layers
+   with ImGui's draw list: the plate in the cream of the game's own joystick
+   icon, the stick a small 3D one that leans with the finger, its collar,
+   shaft and grip each moving a little more than the one under it; the lever
+   a T-bar in its housing, the handle's LED green at idle, orange for more
+   thrust, red for less. `k` is the touch controls' opacity, with a finger
+   on the control brighter. */
+static ImU32 touch_col(int r, int g, int b, float a, float k)
+{
+    float v = a * k;
+
+    return IM_COL32(r, g, b, (int)(255.0f * (v > 1.0f ? 1.0f : v < 0.0f ? 0.0f : v)));
+}
+
+/* A rounded rectangle (or, with the radius at half the width, a capsule),
+   turned by an angle, as a convex polygon; returns its points. */
+static int touch_capsule(ImVec2 *pts, float cx, float cy, float hw, float hh, float rad, float turn)
+{
+    const float cs = cosf(turn), sn = sinf(turn);
+    const float ccx[4] = { hw - rad, hw - rad, -hw + rad, -hw + rad }, ccy[4] = { -hh + rad, hh - rad, hh - rad, -hh + rad };
+    int n = 0;
+
+    for (int c = 0; c < 4; c++)
+        for (int i = 0; i <= 6; i++)
+        {
+            const float a = (-90.0f + 90.0f * c + i * 15.0f) * (3.14159265f / 180.0f);
+            const float x = ccx[c] + cosf(a) * rad, y = ccy[c] + sinf(a) * rad;
+
+            pts[n++] = ImVec2(cx + x * cs - y * sn, cy + x * sn + y * cs);
+        }
+    return n;
+}
+
+static void touch_outline(ImDrawList *list, const ImVec2 *pts, int n, ImU32 col, float t)
+{
+    for (int i = 0; i < n; i++)
+        list->AddLine(pts[i], pts[(i + 1) % n], col, t);
+}
+
+static void touch_draw_stick(ImDrawList *list, const ImVec2 &o, const AlphavilleTouchControl *c, float nx, float ny,
+                             int held, float k)
+{
+    const float S = c->w, cx = o.x + c->x + S * 0.5f, cy = o.y + c->y + S * 0.5f;
+    const float mag = sqrtf(nx * nx + ny * ny);
+    const float line = S * 0.006f;
+
+    /* the base plate: screws, the sloped hood and its red lamp */
+    const ImVec2 p0(cx - 0.43f * S, cy - 0.46f * S), p1(cx + 0.43f * S, cy + 0.46f * S);
+    list->AddRectFilled(p0, p1, touch_col(226, 222, 206, 0.50f, k), 0.06f * S);
+    list->AddRect(p0, p1, touch_col(255, 255, 245, 0.45f, k), 0.06f * S, 0, 2.0f * line);
+    for (int i = 0; i < 4; i++)
+        list->AddCircleFilled(ImVec2((i & 1) ? p1.x - 0.05f * S : p0.x + 0.05f * S, (i & 2) ? p1.y - 0.05f * S : p0.y + 0.05f * S),
+                              0.024f * S, touch_col(52, 54, 60, 0.85f, k));
+    {
+        const ImVec2 hood[4] = { ImVec2(cx - 0.27f * S, p0.y + 0.05f * S), ImVec2(cx + 0.27f * S, p0.y + 0.05f * S),
+                                 ImVec2(cx + 0.34f * S, p0.y + 0.24f * S), ImVec2(cx - 0.34f * S, p0.y + 0.24f * S) };
+
+        list->AddConvexPolyFilled(hood, 4, touch_col(238, 234, 220, 0.50f, k));
+        list->AddRectFilled(ImVec2(cx - 0.30f * S, p0.y + 0.12f * S), ImVec2(cx - 0.03f * S, p0.y + 0.195f * S),
+                            touch_col(170, 166, 152, 0.55f, k), 0.015f * S);
+        list->AddRectFilled(ImVec2(cx + 0.08f * S, p0.y + 0.095f * S), ImVec2(cx + 0.27f * S, p0.y + 0.195f * S),
+                            touch_col(255, 70, 50, 0.28f, k), 0.02f * S);
+        list->AddRectFilled(ImVec2(cx + 0.10f * S, p0.y + 0.108f * S), ImVec2(cx + 0.25f * S, p0.y + 0.183f * S),
+                            touch_col(235, 60, 46, 0.90f, k), 0.012f * S);
+    }
+
+    /* the well: a white rim, a dark bowl whose rings shift a little with the
+       stick, and the two gimbal rails sliding with it */
+    const float reach = 0.15f * S;
+    const ImVec2 w(cx, cy + 0.10f * S);
+    const float wr = 0.30f * S;
+    list->AddCircle(w, wr, touch_col(244, 242, 232, 0.80f, k), 0, 0.04f * S);
+    for (int i = 0; i < 6; i++)
+    {
+        const float f = i / 5.0f;
+
+        list->AddCircleFilled(w, (wr - 0.02f * S) * (1.0f - f * 0.94f),
+                              touch_col((int)(26 - 18 * f), (int)(28 - 19 * f), (int)(34 - 22 * f), 0.55f, k));
+    }
+    for (int i = 1; i <= 4; i++)
+        list->AddCircle(ImVec2(w.x + nx * reach * 0.05f * i, w.y + ny * reach * 0.05f * i), wr * (1.0f - 0.2f * i),
+                        touch_col(90, 100, 125, 0.40f, k), 0, 0.006f * S);
+    {
+        const float r2 = wr - 0.022f * S, ry = w.y + ny * reach * 0.55f, rx = w.x + nx * reach * 0.55f;
+        const float hy = ry - w.y, hx = rx - w.x;
+        const float hh = sqrtf(fmaxf(0.0f, r2 * r2 - hy * hy)), vh = sqrtf(fmaxf(0.0f, r2 * r2 - hx * hx));
+
+        list->AddLine(ImVec2(w.x - hh, ry), ImVec2(w.x + hh, ry), touch_col(120, 135, 165, 0.30f, k), 0.03f * S);
+        list->AddLine(ImVec2(rx, w.y - vh), ImVec2(rx, w.y + vh), touch_col(120, 135, 165, 0.30f, k), 0.03f * S);
+    }
+    list->AddCircle(ImVec2(w.x + nx * reach * 0.35f, w.y + ny * reach * 0.35f), 0.20f * S, touch_col(150, 168, 200, 0.32f, k), 0,
+                    0.018f * S);
+
+    /* the stick: its collar, the shaft, then the grip leaning toward the finger */
+    const ImVec2 collar(w.x + nx * reach * 0.05f, w.y + ny * reach * 0.05f);
+    const ImVec2 head(w.x + nx * reach, w.y - 0.05f * S + ny * reach);
+    list->AddCircleFilled(ImVec2(collar.x + 0.01f * S, collar.y + 0.012f * S), 0.12f * S, touch_col(0, 0, 0, 0.30f, k));
+    list->AddCircleFilled(collar, 0.10f * S, touch_col(30, 32, 40, 1.0f, k));
+    list->AddCircle(collar, 0.10f * S, touch_col(200, 210, 225, 0.40f, k), 0, 0.008f * S);
+    list->AddLine(collar, head, touch_col(6, 7, 10, 1.0f, k), 0.11f * S);
+    list->AddLine(collar, head, touch_col(34, 38, 46, 1.0f, k), 0.06f * S);
+    list->AddCircleFilled(ImVec2(head.x + 0.02f * S, head.y + 0.03f * S), 0.13f * S, touch_col(0, 0, 0, 0.30f, k));
+
+    {
+        const float turn = nx * 9.0f * (3.14159265f / 180.0f), cs = cosf(turn), sn = sinf(turn);
+        const float hw = 0.115f * S, hh = 0.22f * S;
+        ImVec2 body[32];
+        const int n = touch_capsule(body, head.x, head.y, hw, hh, hw * 0.95f, turn);
+        /* a point of the grip, from its own middle (x right, y down) */
+        auto P = [&](float lx, float ly) { return ImVec2(head.x + lx * cs - ly * sn, head.y + lx * sn + ly * cs); };
+
+        list->AddConvexPolyFilled(body, n, touch_col(14, 15, 19, 1.0f, k));
+        {
+            ImVec2 shine[32];
+            const int m = touch_capsule(shine, head.x - 0.01f * S, head.y - 0.04f * S, hw * 0.78f, hh * 0.80f, hw * 0.74f, turn);
+
+            list->AddConvexPolyFilled(shine, m, touch_col(58, 62, 72, 0.55f, k));
+        }
+        touch_outline(list, body, n, touch_col(255, 255, 255, 0.75f, k), 2.0f * line);
+        list->AddLine(P(0, -hh * 0.9f), P(0, hh * 0.9f), touch_col(255, 255, 255, 0.16f, k), line);
+        /* the hat switch on top */
+        {
+            const ImVec2 t = P(0, -hh * 0.52f);
+            const float tr = 0.065f * S;
+
+            list->AddCircleFilled(t, tr * 1.15f, touch_col(14, 15, 19, 1.0f, k));
+            list->AddCircle(t, tr * 0.95f, touch_col(190, 196, 208, 0.80f, k), 0, 0.01f * S);
+            list->AddCircle(t, tr * 0.60f, touch_col(160, 166, 180, 0.70f, k), 0, 0.008f * S);
+            list->AddCircleFilled(t, tr * 0.30f, touch_col(98, 104, 116, 1.0f, k));
+            for (int q = 0; q < 4; q++)
+            {
+                const float a = q * 1.5707963f;
+
+                list->AddLine(P(cosf(a) * tr * 0.55f, -hh * 0.52f + sinf(a) * tr * 0.55f),
+                              P(cosf(a) * tr * 0.88f, -hh * 0.52f + sinf(a) * tr * 0.88f), touch_col(200, 206, 218, 0.75f, k),
+                              0.008f * S);
+            }
+        }
+        /* the red button on the left bump, and a small second one lower */
+        list->AddCircleFilled(P(-hw - 0.005f * S, hh * 0.05f), 0.045f * S, touch_col(22, 23, 28, 1.0f, k));
+        list->AddCircleFilled(P(-hw - 0.010f * S, hh * 0.05f), 0.032f * S, touch_col(226, 40, 40, 1.0f, k));
+        list->AddCircleFilled(P(0, hh * 0.30f), 0.032f * S, touch_col(52, 56, 66, 1.0f, k));
+    }
+    (void)held;
+    (void)mag;
+}
+
+static void touch_draw_lever(ImDrawList *list, const ImVec2 &o, const AlphavilleTouchControl *c, float lever, int held,
+                             float k)
+{
+    const float w = c->w, h = c->h, cx = o.x + c->x + w * 0.5f, y0 = o.y + c->y;
+    const float top = y0 + 0.085f * h, bottom = y0 + 0.915f * h, hw = 0.46f * w;
+    float mid, half;
+    alphaville_touch_lever_track(c, &mid, &half);
+    mid += o.y;
+    const float ly = mid - lever * half;
+    const int up = lever > 0.05f, down = lever < -0.05f;
+    /* idle green; the end for more thrust orange, the brake end red */
+    const int brake = ALPHAVILLE_TOUCH_TOP_IS_BRAKE ? up : down, accel = ALPHAVILLE_TOUCH_TOP_IS_BRAKE ? down : up;
+    const int lr = accel ? 255 : brake ? 245 : 61, lg = accel ? 106 : brake ? 40 : 220, lb = accel ? 26 : brake ? 45 : 132;
+    const float line = h * 0.004f;
+    (void)held;
+
+    /* the two labels */
+    {
+        const float size = h * 0.05f;
+        const char *tl = ALPHAVILLE_TOUCH_TOP_IS_BRAKE ? "BRAKE" : "ACCEL", *bl = ALPHAVILLE_TOUCH_TOP_IS_BRAKE ? "ACCEL" : "BRAKE";
+        ImVec2 e1 = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, tl), e2 = ImGui::GetFont()->CalcTextSizeA(size, FLT_MAX, 0.0f, bl);
+
+        list->AddText(ImGui::GetFont(), size, ImVec2(cx - e1.x * 0.5f, y0 + 0.01f * h), touch_col(205, 218, 238, 0.85f, k), tl);
+        list->AddText(ImGui::GetFont(), size, ImVec2(cx - e2.x * 0.5f, y0 + h - 0.01f * h - e2.y), touch_col(205, 218, 238, 0.85f, k), bl);
+    }
+    /* the housing, its screws, the ticks either side of the slot */
+    list->AddRectFilled(ImVec2(cx - hw * 0.5f, top), ImVec2(cx + hw * 0.5f, bottom), touch_col(28, 38, 58, 0.62f, k), 0.12f * w);
+    list->AddRect(ImVec2(cx - hw * 0.5f, top), ImVec2(cx + hw * 0.5f, bottom), touch_col(120, 150, 200, 0.60f, k), 0.12f * w, 0,
+                  2.0f * line);
+    {
+        const float sr = 0.022f * w, sy = (bottom - top) * 0.045f;
+
+        for (int i = 0; i < 4; i++)
+            list->AddCircle(ImVec2(cx + ((i & 1) ? 1 : -1) * hw * 0.36f, (i & 2) ? bottom - sy - sr : top + sy + sr), sr,
+                            touch_col(190, 205, 228, 0.75f, k), 0, 1.6f * line);
+    }
+    for (int i = -4; i <= 4; i++)
+    {
+        const float y = mid - i * (half / 4.0f), len = w * ((i % 2 == 0) ? 0.075f : 0.045f);
+        const ImU32 col = i == 0 ? touch_col(255, 215, 64, 0.85f, k) : touch_col(170, 190, 220, 0.55f, k);
+
+        list->AddLine(ImVec2(cx - w * 0.115f - len, y), ImVec2(cx - w * 0.115f, y), col, 2.0f * line);
+        list->AddLine(ImVec2(cx + w * 0.115f, y), ImVec2(cx + w * 0.115f + len, y), col, 2.0f * line);
+    }
+    /* the slot, and a glow in it from idle to the handle */
+    const float sw = w * 0.106f;
+    list->AddRectFilled(ImVec2(cx - sw * 0.5f, mid - half - sw * 0.5f), ImVec2(cx + sw * 0.5f, mid + half + sw * 0.5f),
+                        touch_col(4, 6, 11, 0.92f, k), sw * 0.5f);
+    list->AddRect(ImVec2(cx - sw * 0.5f, mid - half - sw * 0.5f), ImVec2(cx + sw * 0.5f, mid + half + sw * 0.5f),
+                  touch_col(120, 150, 200, 0.60f, k), sw * 0.5f, 0, 1.6f * line);
+    if (fabsf(ly - mid) > 3.0f)
+        list->AddRectFilled(ImVec2(cx - sw * 0.225f, fminf(mid, ly)), ImVec2(cx + sw * 0.225f, fmaxf(mid, ly)),
+                            touch_col(lr, lg, lb, 0.47f, k), sw * 0.225f);
+    /* the T-bar handle: its shadow, the dark body with ribs, silver caps, the LED */
+    {
+        const float gw = 0.96f * w, gh = w * 0.17f, cap = gw * 0.10f;
+
+        list->AddRectFilled(ImVec2(cx - gw * 0.5f + 3, ly - gh * 0.5f + 8), ImVec2(cx + gw * 0.5f + 3, ly + gh * 0.5f + 8),
+                            touch_col(0, 0, 0, 0.40f, k), gh * 0.5f);
+        list->AddRectFilled(ImVec2(cx - gw * 0.5f, ly - gh * 0.5f), ImVec2(cx + gw * 0.5f, ly + gh * 0.5f),
+                            touch_col(18, 20, 25, 1.0f, k), gh * 0.4f);
+        list->AddRectFilled(ImVec2(cx - gw * 0.5f + cap, ly - gh * 0.5f + 2), ImVec2(cx + gw * 0.5f - cap, ly - gh * 0.04f),
+                            touch_col(70, 76, 90, 0.80f, k), gh * 0.25f);
+        for (int i = 0; i <= 5; i++)
+        {
+            const float off = gw * (0.17f + i * 0.032f);
+
+            list->AddLine(ImVec2(cx - off, ly - gh * 0.28f), ImVec2(cx - off, ly + gh * 0.28f), touch_col(190, 200, 215, 0.40f, k), 1.6f * line);
+            list->AddLine(ImVec2(cx + off, ly - gh * 0.28f), ImVec2(cx + off, ly + gh * 0.28f), touch_col(190, 200, 215, 0.40f, k), 1.6f * line);
+        }
+        list->AddRectFilled(ImVec2(cx - gw * 0.5f, ly - gh * 0.5f), ImVec2(cx - gw * 0.5f + cap, ly + gh * 0.5f),
+                            touch_col(208, 214, 226, 1.0f, k), gh * 0.3f);
+        list->AddRectFilled(ImVec2(cx + gw * 0.5f - cap, ly - gh * 0.5f), ImVec2(cx + gw * 0.5f, ly + gh * 0.5f),
+                            touch_col(208, 214, 226, 1.0f, k), gh * 0.3f);
+        list->AddRect(ImVec2(cx - gw * 0.5f, ly - gh * 0.5f), ImVec2(cx + gw * 0.5f, ly + gh * 0.5f), touch_col(255, 255, 255, 0.45f, k),
+                      gh * 0.4f, 0, 1.6f * line);
+        const float lw = gw * 0.30f;
+        list->AddRectFilled(ImVec2(cx - lw * 0.5f - 4, ly - 7), ImVec2(cx + lw * 0.5f + 4, ly + 7), touch_col(lr, lg, lb, 0.27f, k), 7.0f);
+        list->AddRectFilled(ImVec2(cx - lw * 0.5f, ly - 3), ImVec2(cx + lw * 0.5f, ly + 3), touch_col(lr, lg, lb, 1.0f, k), 3.0f);
+    }
+}
+
 static void touch_draw(void)
 {
     const ImGuiViewport *view = ImGui::GetMainViewport();
@@ -539,20 +830,13 @@ static void touch_draw(void)
         switch (c->shape)
         {
         case ALPHAVILLE_TOUCH_STICK:
-        {
-            /* the ring where the finger came down while it is held; the
-               knob where it is */
-            const float r = touch.stick_radius;
-            const ImVec2 at = touch.stick_held ? ImVec2(view->Pos.x + touch.stick_x, view->Pos.y + touch.stick_y) : mid;
-            const ImVec2 knob =
-                touch.stick_held ? ImVec2(view->Pos.x + touch.knob_x, view->Pos.y + touch.knob_y) : at;
-
-            list->AddCircleFilled(at, r, IM_COL32(255, 255, 255, (int)(255 * a * 0.1f)));
-            list->AddCircle(at, r, edge, 0, line);
-            list->AddCircleFilled(knob, r * 0.42f, fill);
-            list->AddCircle(knob, r * 0.42f, edge, 0, line);
+            /* the base plate with its small 3D stick, leaning with the finger */
+            touch_draw_stick(list, view->Pos, c, touch.stick_dx, touch.stick_dy, held,
+                             fminf(1.0f, a * (held ? 1.7f : 1.5f)));
             break;
-        }
+        case ALPHAVILLE_TOUCH_LEVER:
+            touch_draw_lever(list, view->Pos, c, touch.lever, held, fminf(1.0f, a * (held ? 1.7f : 1.5f)));
+            break;
         case ALPHAVILLE_TOUCH_ROUND:
             list->AddCircleFilled(mid, c->w * 0.5f, fill);
             list->AddCircle(mid, c->w * 0.5f, edge, 0, line);

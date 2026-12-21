@@ -52,6 +52,17 @@ typedef struct
 
 #define ALPHAVILLE_TOUCH_CONTROLS 13
 
+/* The shoulder buttons (L1, L2, R1, R2) are neither shown nor taken: the
+   throttle lever is the throttle (the game's L1 and R1), and the yaw (L2 and
+   R2, the game's EXPERT controls) is for a game controller. 1 shows them. */
+#define ALPHAVILLE_TOUCH_SHOW_SHOULDERS 0
+
+/* Whether the control is one of the shoulder buttons, not shown and not taken. */
+static inline int alphaville_touch_hidden_name(const char *name)
+{
+    return !ALPHAVILLE_TOUCH_SHOW_SHOULDERS && (name[0] == 'l' || name[0] == 'r') && name[1] >= '1' && name[1] <= '2' && name[2] == 0;
+}
+
 /* The controls laid out in a window of w by h: with the buttons on the
    right (left 0) or on the left (1, the stick on the right), at a size
    (1 medium, smaller or larger). Returns how many, at most

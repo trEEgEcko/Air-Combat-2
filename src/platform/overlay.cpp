@@ -7,7 +7,9 @@
 
 #include <float.h>
 #include <math.h>
+#include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "imgui.h"
@@ -16,11 +18,13 @@
 
 #include "PsyX/PsyX_public.h"
 
+#include "../game/png.h"
 #include "input.h"
 #include "log.h"
 #include "overlay.h"
 #include "settings.h"
 #include "touch.h"
+#include "touch_art.h"
 
 /* How long a note is shown, and the last part of it over which it fades,
    in ms. */
@@ -150,6 +154,12 @@ static void overlay_scale(void)
     style->WindowPadding = ImVec2(20.0f, 16.0f);
     style->FramePadding = ImVec2(10.0f, 8.0f);
     style->ItemSpacing = ImVec2(10.0f, 10.0f);
+    style->ScrollbarSize = 26.0f;
+    style->GrabMinSize = 40.0f;
+    style->Colors[ImGuiCol_ScrollbarBg] = ImVec4(0.90f, 0.91f, 0.95f, 1.0f);
+    style->Colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.55f, 0.60f, 0.72f, 1.0f);
+    style->Colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.45f, 0.52f, 0.68f, 1.0f);
+    style->Colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.20f, 0.43f, 0.88f, 1.0f);
     style->Colors[ImGuiCol_WindowBg] = ImVec4(0.973f, 0.973f, 0.973f, 1.0f);
     style->Colors[ImGuiCol_Text] = ImVec4(0.11f, 0.11f, 0.13f, 1.0f);
     style->Colors[ImGuiCol_TextDisabled] = ImVec4(0.42f, 0.43f, 0.46f, 1.0f);
@@ -296,10 +306,12 @@ static void overlay_note_draw(Uint32 now)
 
 /* A setting's row: its name, then a button for each of its values, the
    one saved chosen; and what a change waits for. */
-/* A setting: its name, small and grey, above a row of chips, one for each
-   value, the chosen one blue (as wide as the row allows, side by side; in
-   rows of their own size where they do not fit). The keys and the
-   controller move over them as they did over radio buttons. */
+/* A setting: its name on the left, and on the right a row of chips, one for
+   each value, the chosen one blue (as wide as the row allows, side by side;
+   in rows of their own size where they do not fit, under each other). The
+   keys and the controller move over them as they did over radio buttons. */
+static int menu_chip_held; /* a chip is held this frame: dragging from it scrolls the list */
+
 static void menu_setting(int i)
 {
     const AlphavilleSettingInfo *s = alphaville_settings_info(i);
@@ -308,7 +320,7 @@ static void menu_setting(int i)
     const ImVec4 blue(0.20f, 0.43f, 0.88f, 1.0f), blue_hot(0.16f, 0.37f, 0.80f, 1.0f), blue_down(0.12f, 0.31f, 0.70f, 1.0f);
     int v, n = 0, custom;
     int total;
-    float longest = 0.0f, equal, avail, spacing, rowx2, pad;
+    float longest = 0.0f, equal, avail, spacing, rowx2, pad, x0;
     int stretch;
 
     /* a value shown, never chosen: the preset's custom, the settings
@@ -321,15 +333,10 @@ static void menu_setting(int i)
     total = n + (custom ? 1 : 0);
 
     ImGui::PushID(i);
-    ImGui::PushStyleColor(ImGuiCol_Text, style.Colors[ImGuiCol_TextDisabled]);
+    ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(s->key);
-    ImGui::PopStyleColor();
-    if (s->when == ALPHAVILLE_SETTING_RESTART)
-    {
-        ImGui::SameLine();
-        ImGui::TextDisabled(alphaville_setting_waits(s) ? "(after a restart: now %s)" : "(after a restart)",
-                            alphaville_setting_applied(s));
-    }
+    ImGui::SameLine(ImGui::GetFontSize() * 9.0f);
+    x0 = ImGui::GetCursorPosX();
 
     avail = ImGui::GetContentRegionAvail().x;
     spacing = style.ItemSpacing.x;
@@ -352,8 +359,13 @@ static void menu_setting(int i)
         const float w = stretch ? equal : ImGui::CalcTextSize(label).x + pad;
         bool pressed;
 
-        if (v && (stretch || ImGui::GetItemRectMax().x + spacing + w <= rowx2))
-            ImGui::SameLine();
+        if (v)
+        {
+            if (stretch || ImGui::GetItemRectMax().x + spacing + w <= rowx2)
+                ImGui::SameLine();
+            else
+                ImGui::SetCursorPosX(x0);
+        }
         ImGui::PushID(v);
         if (on)
         {
@@ -369,6 +381,8 @@ static void menu_setting(int i)
             ImGui::EndDisabled();
         if (on)
             ImGui::PopStyleColor(4);
+        if (ImGui::IsItemActive())
+            menu_chip_held = 1;
         if (pressed && !shown)
             alphaville_setting_change(s->key, s->values[v]);
         if (!i && !v)
@@ -388,7 +402,23 @@ static void menu_setting(int i)
             menu_focus = i;
         ImGui::PopID();
     }
+    if (s->when == ALPHAVILLE_SETTING_RESTART)
+    {
+        ImGui::SetCursorPosX(x0);
+        ImGui::TextDisabled(alphaville_setting_waits(s) ? "(after a restart: now %s)" : "(after a restart)",
+                            alphaville_setting_applied(s));
+    }
     ImGui::PopID();
+}
+
+/* The card is fixed, so a finger moved over a list scrolls it, over the
+   chips too (a chip held while the finger moves on is not pressed: it is let
+   go over another place). Called inside the list's child window. */
+static void menu_drag_scroll(void)
+{
+    if (ImGui::IsWindowHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem) &&
+        ImGui::IsMouseDragging(ImGuiMouseButton_Left, ImGui::GetFontSize() * 0.5f) && (!ImGui::IsAnyItemActive() || menu_chip_held))
+        ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
 }
 
 void alphaville_overlay_item(const char *name, const char *help)
@@ -444,6 +474,7 @@ static void menu_settings(void)
     int i, k;
 
     ImGui::BeginChild("list", ImVec2(0, -ImGui::GetFrameHeightWithSpacing() * 4.5f), ImGuiChildFlags_NavFlattened);
+    menu_chip_held = 0;
     for (k = 0; k < kind_count; k++)
     {
         int shown = 0;
@@ -466,6 +497,7 @@ static void menu_settings(void)
             menu_groups[i].draw();
         }
     }
+    menu_drag_scroll();
     ImGui::EndChild();
 
     /* The help of the setting under the cursor or the keys' focus. */
@@ -497,7 +529,8 @@ static void menu_draw(void)
     if (menu_opening)
         ImGui::SetNextWindowFocus();
     menu_opening = 0;
-    ImGui::Begin("Alphaville: settings", &open, ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings);
+    ImGui::Begin("Alphaville: settings", &open,
+                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize);
     if (!tab_draw)
         menu_settings();
     else if (ImGui::BeginTabBar("pages"))
@@ -510,7 +543,9 @@ static void menu_draw(void)
         if (ImGui::BeginTabItem(tab_name))
         {
             ImGui::BeginChild("tools", ImVec2(0, -ImGui::GetFrameHeightWithSpacing()), ImGuiChildFlags_NavFlattened);
+            menu_chip_held = 0;
             tab_draw();
+            menu_drag_scroll();
             ImGui::EndChild();
             ImGui::EndTabItem();
         }
@@ -809,6 +844,90 @@ static void touch_draw_lever(ImDrawList *list, const ImVec2 &o, const Alphaville
     }
 }
 
+/* The face buttons' pictures (touch_art.h) as GL textures, made the first time the controls are drawn: the functions are looked up
+   by name in SDL's GL (they are the same on desktop GL and GL ES). If anything is missing the buttons are drawn as outlines. */
+static unsigned touch_art_tex[8];
+static int touch_art_state; /* 0 not tried, 1 loaded, -1 not available */
+
+static void touch_art_load(void)
+{
+    typedef void (*GenTextures)(int, unsigned *);
+    typedef void (*BindTexture)(unsigned, unsigned);
+    typedef void (*TexImage2D)(unsigned, int, int, int, int, int, unsigned, unsigned, const void *);
+    typedef void (*TexParameteri)(unsigned, unsigned, int);
+    typedef void (*GetIntegerv)(unsigned, int *);
+    GenTextures gen = (GenTextures)SDL_GL_GetProcAddress("glGenTextures");
+    BindTexture bind = (BindTexture)SDL_GL_GetProcAddress("glBindTexture");
+    TexImage2D image = (TexImage2D)SDL_GL_GetProcAddress("glTexImage2D");
+    TexParameteri param = (TexParameteri)SDL_GL_GetProcAddress("glTexParameteri");
+    GetIntegerv get = (GetIntegerv)SDL_GL_GetProcAddress("glGetIntegerv");
+    int prev = 0, ok = 1;
+
+    touch_art_state = -1;
+    if (!gen || !bind || !image || !param || !get)
+        return;
+    get(0x8069 /* GL_TEXTURE_BINDING_2D */, &prev);
+    for (int i = 0; i < 8 && ok; i++)
+    {
+        int w = 0, h = 0;
+        char err[64];
+        unsigned char *px = alphaville_png_read(touch_art_files[i].data, touch_art_files[i].size, &w, &h, err, sizeof err);
+
+        if (!px)
+        {
+            ok = 0;
+            break;
+        }
+        gen(1, &touch_art_tex[i]);
+        bind(0x0DE1 /* GL_TEXTURE_2D */, touch_art_tex[i]);
+        param(0x0DE1, 0x2801 /* MIN_FILTER */, 0x2601 /* LINEAR */);
+        param(0x0DE1, 0x2800 /* MAG_FILTER */, 0x2601);
+        param(0x0DE1, 0x2802 /* WRAP_S */, 0x812F /* CLAMP_TO_EDGE */);
+        param(0x0DE1, 0x2803 /* WRAP_T */, 0x812F);
+        image(0x0DE1, 0, 0x1908 /* GL_RGBA */, w, h, 0, 0x1908, 0x1401 /* GL_UNSIGNED_BYTE */, px);
+        free(px);
+    }
+    bind(0x0DE1, (unsigned)prev);
+    touch_art_state = ok ? 1 : -1;
+}
+
+/* Which of the four face buttons' pictures a control is: triangle, square, circle, cross; or -1. */
+static int touch_face(const char *name)
+{
+    return strcmp(name, "triangle") == 0 ? 0 : strcmp(name, "square") == 0 ? 1 : strcmp(name, "circle") == 0 ? 2 : strcmp(name, "cross") == 0 ? 3 : -1;
+}
+
+/* The block the face buttons sit in, as the top of a flight stick's grip: a dark, rounded plate. */
+static void touch_draw_housing(ImDrawList *list, const ImVec2 &o, const AlphavilleTouchView &touch, float k)
+{
+    float x0 = FLT_MAX, y0 = FLT_MAX, x1 = -FLT_MAX, y1 = -FLT_MAX;
+    int faces = 0;
+
+    for (int i = 0; i < touch.count; i++)
+    {
+        const AlphavilleTouchControl *c = &touch.controls[i];
+
+        if (touch_face(c->name) < 0)
+            continue;
+        x0 = fminf(x0, c->x);
+        y0 = fminf(y0, c->y);
+        x1 = fmaxf(x1, c->x + c->w);
+        y1 = fmaxf(y1, c->y + c->h);
+        faces++;
+    }
+    if (faces < 4)
+        return;
+    {
+        const float pad = (x1 - x0) * 0.09f;
+        const ImVec2 lo(o.x + x0 - pad, o.y + y0 - pad), hi(o.x + x1 + pad, o.y + y1 + pad);
+
+        list->AddRectFilled(lo, hi, touch_col(20, 22, 26, 0.25f, k), pad * 2.4f); /* 20% on the screen at the default touch opacity */
+        list->AddRect(lo, hi, touch_col(96, 102, 114, 0.70f, k), pad * 2.4f, 0, (x1 - x0) * 0.012f);
+        list->AddRect(ImVec2(lo.x + pad * 0.35f, lo.y + pad * 0.35f), ImVec2(hi.x - pad * 0.35f, hi.y - pad * 0.35f),
+                      touch_col(255, 255, 255, 0.10f, k), pad * 2.0f, 0, (x1 - x0) * 0.006f);
+    }
+}
+
 static void touch_draw(void)
 {
     const ImGuiViewport *view = ImGui::GetMainViewport();
@@ -817,11 +936,18 @@ static void touch_draw(void)
     int n = alphaville_touch_view(&touch, view->Size.x, view->Size.y);
     const float a = touch.opacity;
     const float line = view->Size.y / 360.0f;
+    const float kk = fminf(1.0f, a * 1.6f); /* the pictures' opacity */
 
+    if (touch_art_state == 0)
+        touch_art_load();
+    touch_draw_housing(list, view->Pos, touch, kk);
     for (int i = 0; i < n; i++)
     {
         const AlphavilleTouchControl *c = &touch.controls[i];
         const int held = touch.held[i];
+
+        if (alphaville_touch_hidden_name(c->name))
+            continue; /* the shoulder buttons are not shown (touch.h) */
         const ImU32 fill = IM_COL32(255, 255, 255, (int)(255 * a * (held ? 0.45f : 0.15f)));
         const ImU32 edge = IM_COL32(255, 255, 255, (int)(255 * a * (held ? 1.0f : 0.7f)));
         const ImVec2 lo(view->Pos.x + c->x, view->Pos.y + c->y), hi(lo.x + c->w, lo.y + c->h);
@@ -838,6 +964,16 @@ static void touch_draw(void)
             touch_draw_lever(list, view->Pos, c, touch.lever, held, fminf(1.0f, a * (held ? 1.7f : 1.5f)));
             break;
         case ALPHAVILLE_TOUCH_ROUND:
+            if (touch_art_state > 0 && touch_face(c->name) >= 0)
+            {
+                /* a face button: its picture, idle or pressed (a little smaller) */
+                const float sh = held ? 0.965f : 1.0f;
+                const ImVec2 q0(mid.x - (mid.x - lo.x) * sh, mid.y - (mid.y - lo.y) * sh), q1(mid.x + (hi.x - mid.x) * sh, mid.y + (hi.y - mid.y) * sh);
+
+                list->AddImage((ImTextureID)(intptr_t)touch_art_tex[touch_face(c->name) * 2 + (held ? 1 : 0)], q0, q1, ImVec2(0.0f, 0.0f),
+                               ImVec2(1.0f, 1.0f), IM_COL32(255, 255, 255, (int)(255.0f * kk)));
+                break;
+            }
             list->AddCircleFilled(mid, c->w * 0.5f, fill);
             list->AddCircle(mid, c->w * 0.5f, edge, 0, line);
             touch_label(list, c, edge);

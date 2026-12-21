@@ -219,12 +219,16 @@ always`), and while the settings menu is open.
   with a controller's analog throttle (the buttons still work, at rest).
   Its top is the brake and its bottom more thrust
   (`ALPHAVILLE_TOUCH_TOP_IS_BRAKE`, touch.h, flips it).
-- **The buttons**: ✕ ○ △ □ in a diamond left of the lever, L1 and L2 at the top
-  left, R1 and R2 at the top right (the throttle and the rudder in the
-  game's default KEY CONFIG), SELECT and START at the bottom in the
-  middle. A finger slid from one button onto another presses the other;
-  slid off a button, it lets it go. Several fingers press several
-  buttons.
+- **The buttons**, in a block left of the lever, as on the top of a flight
+  stick's grip, each a picture, idle and pressed: the red one (○, the
+  missile) top left, the big silver one (△) top right, the ribbed rocker
+  (✕, the machine gun) bottom left and the black round one (□) bottom
+  right; SELECT and START at the bottom in the middle. L1, L2, R1 and R2
+  are not shown: the lever is the throttle, and the yaw (L2 and R2, in the
+  game's EXPERT controls) is for a game controller
+  (`ALPHAVILLE_TOUCH_SHOW_SHOULDERS`, touch.h, shows them again). A finger
+  slid from one button onto another presses the other; slid off a button,
+  it lets it go. Several fingers press several buttons.
 - **The menu's button**, the small one at the top in the middle, opens the
   settings menu, where the touch works as a pointer; Android's back
   gesture opens it too.

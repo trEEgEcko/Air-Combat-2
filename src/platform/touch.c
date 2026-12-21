@@ -73,13 +73,16 @@ static void touch_add(AlphavilleTouchControl *out, int *n, const char *name, int
     c->h = h;
 }
 
-/* In units of the window's height (u), the buttons on the right:
-   the stick's base plate at the bottom left; the throttle lever, as tall as
-   the plate, at the bottom right corner; the face buttons in a diamond at
-   the bottom right, left of the lever; the shoulder buttons in the top
-   corners, L2 and R2 above L1 and R1; select and start at the bottom in the
-   middle; the menu's small button at the top in the middle. With left,
-   each mirrored across the window. */
+/* In units of the window's height (u), the buttons on the right: the
+   stick's base plate at the bottom left; the throttle lever, as tall as the
+   plate, at the bottom right corner; the face buttons left of the lever, in
+   a block as on the top of a flight stick's grip: the red button (circle,
+   the missile) top left, the big silver one (triangle) top right, the ribbed
+   rocker (cross, the machine gun) bottom left, the black round one (square)
+   bottom right; select and start at the bottom in the middle; the menu's
+   small button at the top in the middle. The shoulder buttons are laid out
+   in the top corners, though not shown (touch.h). With left, each mirrored
+   across the window. */
 int alphaville_touch_layout(float w, float h, int left, float size, AlphavilleTouchControl *out)
 {
     /* the height, or in a window narrower than 4:3 three quarters of the
@@ -87,25 +90,37 @@ int alphaville_touch_layout(float w, float h, int left, float size, AlphavilleTo
     const float u = w * 0.75f < h ? w * 0.75f : h;
     const float m = 0.05f * u;            /* the margin */
     const float e = 0.03f * u;            /* the plate's and the lever's, from the window's edges */
-    const float p = 0.34f * u * size;     /* the stick's base plate (a square), and the lever's height */
-    const float lw = 0.40f * p;           /* the lever's width */
-    const float b = 0.055f * u * size;    /* a face button's radius */
-    const float d = 2.1f * b;             /* from the diamond's centre to a button's */
     const float pw = 0.15f * u * size;    /* a shoulder button */
     const float ph = 0.085f * u * size;
     const float sw = 0.12f * u * size;    /* select and start */
     const float sh = 0.06f * u * size;
     const float mr = 0.035f * u * size;   /* the menu's */
-    const float cx = w - e - lw - 0.03f * u - d - b, cy = h - m - d - b;
+    const float half = 0.20f * u * size;  /* half the face buttons' block */
+    const float r_red = 0.065f * u * size, r_silver = 0.085f * u * size, r_rocker = 0.080f * u * size, r_black = 0.080f * u * size;
+    /* The stick's base plate (a square) and the lever (as tall, 0.4 as wide):
+       up to the middle line of the window, as far as there is room for them
+       beside select and start (the plate) and the face buttons (the lever). */
+    float p = (0.5f * h - e) * size;
+    const float room_left = w * 0.5f - 0.04f * u - sw - e;
+    const float room_right = (w * 0.5f - e - 0.06f * u - 2 * half - sw) / 0.40f;
+    float lw, xc, yc;
     int n = 0;
     int i;
 
+    if (p > room_left)
+        p = room_left;
+    if (p > room_right)
+        p = room_right;
+    lw = 0.40f * p;
+    xc = w - e - lw - 0.03f * u - half; /* the block's middle */
+    yc = h - e - half;
+
     touch_add(out, &n, "stick", ALPHAVILLE_TOUCH_STICK, e, h - e - p, p, p);
     touch_add(out, &n, "throttle", ALPHAVILLE_TOUCH_LEVER, w - e - lw, h - e - p, lw, p);
-    touch_add(out, &n, "triangle", ALPHAVILLE_TOUCH_ROUND, cx - b, cy - d - b, 2 * b, 2 * b);
-    touch_add(out, &n, "circle", ALPHAVILLE_TOUCH_ROUND, cx + d - b, cy - b, 2 * b, 2 * b);
-    touch_add(out, &n, "cross", ALPHAVILLE_TOUCH_ROUND, cx - b, cy + d - b, 2 * b, 2 * b);
-    touch_add(out, &n, "square", ALPHAVILLE_TOUCH_ROUND, cx - d - b, cy - b, 2 * b, 2 * b);
+    touch_add(out, &n, "triangle", ALPHAVILLE_TOUCH_ROUND, xc + 0.086f * u * size - r_silver, yc - 0.086f * u * size - r_silver, 2 * r_silver, 2 * r_silver);
+    touch_add(out, &n, "circle", ALPHAVILLE_TOUCH_ROUND, xc - 0.086f * u * size - r_red, yc - 0.086f * u * size - r_red, 2 * r_red, 2 * r_red);
+    touch_add(out, &n, "cross", ALPHAVILLE_TOUCH_ROUND, xc - 0.086f * u * size - r_rocker, yc + 0.071f * u * size - r_rocker, 2 * r_rocker, 2 * r_rocker);
+    touch_add(out, &n, "square", ALPHAVILLE_TOUCH_ROUND, xc + 0.086f * u * size - r_black, yc + 0.091f * u * size - r_black, 2 * r_black, 2 * r_black);
     touch_add(out, &n, "l2", ALPHAVILLE_TOUCH_PILL, m, m, pw, ph);
     touch_add(out, &n, "l1", ALPHAVILLE_TOUCH_PILL, m, m + ph + 0.03f * u, pw, ph);
     touch_add(out, &n, "r2", ALPHAVILLE_TOUCH_PILL, w - m - pw, m, pw, ph);
@@ -174,7 +189,7 @@ int alphaville_touch_hit(const AlphavilleTouchControl *controls, int count, floa
         float reach = 0.25f * (c->w < c->h ? c->w : c->h);
         float d;
 
-        if (c->shape == ALPHAVILLE_TOUCH_STICK || c->shape == ALPHAVILLE_TOUCH_LEVER)
+        if (c->shape == ALPHAVILLE_TOUCH_STICK || c->shape == ALPHAVILLE_TOUCH_LEVER || alphaville_touch_hidden_name(c->name))
             continue;
         d = touch_distance(c, x, y);
         if (d <= reach && (best < 0 || d < best_d))

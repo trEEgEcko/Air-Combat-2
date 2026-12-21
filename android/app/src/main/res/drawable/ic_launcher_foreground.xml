@@ -1,8 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- A plain delta, drawn for Alphaville: no mark of the game's. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp"
-    android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#E8EEF4"
-        android:pathData="M54,30 L74,74 L54,64 L34,74 Z" />
-</vector>
+<!-- The launcher icon's emblem (ic_launcher_art.png), on the icon's black background. -->
+<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
+    android:src="@drawable/ic_launcher_art"
+    android:gravity="fill" />

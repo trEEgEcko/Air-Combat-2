@@ -1896,6 +1896,12 @@ static void test_touch(void)
                         if (!alphaville_touch_stick_side(w, h, left, cx, cy) || alphaville_touch_hit(c, n, cx, cy) >= 0)
                             bad |= 4;
                     }
+                    else if (alphaville_touch_hidden_name(c[i].name))
+                    {
+                        /* the shoulder buttons are laid out, not taken */
+                        if (alphaville_touch_hit(c, n, cx, cy) == i)
+                            bad |= 8;
+                    }
                     else if (c[i].shape == ALPHAVILLE_TOUCH_LEVER)
                     {
                         /* the throttle lever is taken by its strip, not as a button */
